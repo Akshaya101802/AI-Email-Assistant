@@ -1,7 +1,6 @@
 
 import streamlit as st
-from langchain_ollama import ChatOllama
-from email_tool import get_gmail_service, get_new_emails, send_email
+from google import genai
 
 st.set_page_config(
     page_title="AI Email Assistant",
@@ -9,180 +8,107 @@ st.set_page_config(
     layout="wide"
 )
 
-llm = ChatOllama(
-    model="llama3.2",
-    temperature=0
-)
-
 st.title("📧 AI Email Assistant")
-st.caption("Smart Gmail Management with Local AI")
+st.caption("Smart Email Summarization and AI Reply Generator")
 st.divider()
 
-# Gmail connection
-try:
-    service = get_gmail_service()
-    st.success("Gmail Connected Successfully ✅")
-except Exception as e:
-    st.error(f"Gmail Connection Failed: {e}")
-    st.stop()
+# Sample emails for public demo
+emails = [
+    {
+        "sender": "student@example.com",
+        "subject": "Internship Opportunity",
+        "body": """Hello Team,
 
-# Fetch emails
-try:
-    emails = get_new_emails(service)
-except Exception as e:
-    st.error(f"Unable to fetch emails: {e}")
-    st.stop()
+I am interested in your Python and AI internship program.
+Please share the duration, fees and registration details.
 
-if emails:
+Thank you."""
+    },
+    {
+        "sender": "hr@example.com",
+        "subject": "Interview Invitation",
+        "body": """Dear Candidate,
 
-    st.subheader("📩 Your New Emails")
-    st.write(f"Total Emails: {len(emails)}")
+We are pleased to invite you for an interview.
+Please confirm your availability for the interview.
 
-    for index, email in enumerate(emails):
+Regards,
+HR Team"""
+    },
+    {
+        "sender": "client@example.com",
+        "subject": "Project Update",
+        "body": """Hello,
 
-        sender = email.get("sender", "")
-        subject = email.get("subject", "")
-        body = email.get("body", "")
+Could you please share the latest project progress?
+We would also like to know the expected completion date.
 
-        # Separate keys for buttons and AI results
-        summary_key = f"summary_result_{index}"
-        reply_key = f"reply_result_{index}"
+Thanks."""
+    }
+]
 
-        with st.container(border=True):
+def generate_ai_response(prompt):
+    api_key = st.secrets.get("GEMINI_API_KEY", "")
 
-            st.subheader(f"📩 Email {index + 1}")
+    if not api_key:
+        st.error("AI setup is incomplete. Please configure the Gemini API key.")
+        return None
 
-            st.write("**From:**", sender)
-            st.write("**Subject:**", subject)
+    try:
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt
+        )
+        return response.text
+    except Exception as e:
+        st.error(f"AI Error: {e}")
+        return None
 
-            with st.expander("Read Full Email"):
-                st.write(body if body else "No email content available.")
+st.info("Demo Mode: These are sample emails. No personal Gmail account is connected.")
 
-            st.divider()
+for index, email in enumerate(emails):
+    with st.container(border=True):
+        st.subheader(f"📩 Email {index + 1}")
+        st.write("**From:**", email["sender"])
+        st.write("**Subject:**", email["subject"])
 
-            # Email Summary
-            if st.button(
-                "📌 Summarize Email",
-                key=f"summary_button_{index}"
-            ):
+        with st.expander("Read Email"):
+            st.write(email["body"])
 
-                if not body.strip():
-                    st.warning("Email content is empty.")
-                else:
-                    with st.spinner("AI is summarizing your email..."):
-
-                        try:
-                            prompt = f"""
-You are a professional email assistant.
-
-Summarize this email in simple bullet points.
-
-Include:
-1. Main purpose
-2. Important information
-3. Required action
-
-Email:
-{body}
-
-Return a clear text summary.
-"""
-
-                            response = llm.invoke(prompt)
-                            result = str(response.content).strip()
-
-                            if result and result.lower() != "false":
-                                st.session_state[summary_key] = result
-                            else:
-                                st.error("AI returned an empty or invalid summary.")
-
-                        except Exception as e:
-                            st.error(f"Summary Error: {e}")
-
-            if summary_key in st.session_state:
-                st.subheader("📌 AI Email Summary")
-                st.write(st.session_state[summary_key])
-
-            st.divider()
-
-            # Generate AI Reply
-            if st.button(
-                "🤖 Generate AI Reply",
-                key=f"reply_button_{index}"
-            ):
-
-                if not body.strip():
-                    st.warning("Email content is empty.")
-                else:
-                    with st.spinner("AI is generating your reply..."):
-
-                        try:
-                            prompt = f"""
-You are a professional email assistant.
-
-Write a polite and professional reply to this email.
-
-Sender: {sender}
-Subject: {subject}
-
-Email:
-{body}
-
-Return only the email reply.
-"""
-
-                            response = llm.invoke(prompt)
-                            result = str(response.content).strip()
-
-                            if result and result.lower() != "false":
-                                st.session_state[reply_key] = result
-                            else:
-                                st.error("AI returned an empty or invalid reply.")
-
-                        except Exception as e:
-                            st.error(f"Reply Generation Error: {e}")
-
-            # Display generated reply
-            if reply_key in st.session_state:
-
-                st.subheader("🤖 AI Generated Reply")
-
-                edited_reply = st.text_area(
-                    "Review and edit your reply:",
-                    value=st.session_state[reply_key],
-                    height=200,
-                    key=f"edited_reply_{index}"
+        if st.button("📌 Summarize Email", key=f"summary_{index}"):
+            with st.spinner("Generating summary..."):
+                result = generate_ai_response(
+                    "Summarize this email in 3 simple bullet points:\n"
+                    + email["body"]
                 )
+                if result:
+                    st.session_state[f"summary_result_{index}"] = result
 
-                if st.button(
-                    "📤 Send Reply",
-                    key=f"send_button_{index}"
-                ):
+        if f"summary_result_{index}" in st.session_state:
+            st.markdown("**📌 AI Email Summary**")
+            st.write(st.session_state[f"summary_result_{index}"])
 
-                    if not sender or "@" not in sender:
-                        st.error("Invalid sender email address.")
+        if st.button("🤖 Generate AI Reply", key=f"reply_{index}"):
+            with st.spinner("Generating reply..."):
+                result = generate_ai_response(
+                    "Write a professional and friendly email reply. "
+                    "Return only the reply.\n"
+                    f"Sender: {email['sender']}\n"
+                    f"Subject: {email['subject']}\n"
+                    f"Email: {email['body']}"
+                )
+                if result:
+                    st.session_state[f"reply_result_{index}"] = result
 
-                    elif not edited_reply.strip():
-                        st.warning("Reply cannot be empty.")
-
-                    else:
-                        try:
-                            with st.spinner("Sending email..."):
-
-                                send_email(
-                                    service,
-                                    sender,
-                                    "Re: " + subject,
-                                    edited_reply
-                                )
-
-                            st.success("Email sent successfully! ✅")
-
-                        except Exception as e:
-                            st.error(f"Email Sending Failed: {e}")
-
-else:
-    st.info("No new unread emails found.")
+        if f"reply_result_{index}" in st.session_state:
+            st.markdown("**🤖 AI Generated Reply**")
+            st.text_area(
+                "Review your reply:",
+                value=st.session_state[f"reply_result_{index}"],
+                height=180,
+                key=f"edited_reply_{index}"
+            )
 
 st.divider()
-st.caption("AI Email Assistant | Python | Streamlit | Ollama")
+st.caption("AI Email Assistant | Python | Streamlit | Google Gemini")
